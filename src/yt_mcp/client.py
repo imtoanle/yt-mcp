@@ -3,6 +3,7 @@ import logging
 import httpx
 from yt_mcp.config import YouTrackConfig
 from yt_mcp.errors import UserInputError, YouTrackPermissionError
+from yt_mcp.commands import strip_braces
 from yt_mcp.formatters import rewrite_or_clauses
 
 _logger = logging.getLogger("yt_mcp")
@@ -161,7 +162,11 @@ class YouTrackClient:
         await self.post(
             "/api/commands",
             json={
-                "query": command,
+                # Braces are accepted as an MCP input convention for grouping
+                # multi-word values, but YouTrack's command parser rejects
+                # them. Keep the invariant at the shared client boundary so
+                # bulk, history, sprint, and issue tools all behave alike.
+                "query": strip_braces(command),
                 "issues": [issue_ref],
             },
         )

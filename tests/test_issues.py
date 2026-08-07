@@ -805,6 +805,18 @@ class TestCreateIssueFieldAwareSplit:
         assert "Could not set" not in out
 
     @pytest.mark.asyncio
+    async def test_multiword_values_are_split_without_command_braces(self):
+        mcp, seen = self._make(["Target Release", "Workstream", "State"])
+        out = await _get_tool_fn(mcp, "create_issue")(
+            project="PROJ", summary="t",
+            command="Target Release {Production v1} Workstream {Release Ready}",
+        )
+        assert "Target Release Production v1" in seen
+        assert "Workstream Release Ready" in seen
+        assert not any("{" in q or "}" in q for q in seen)
+        assert "Could not set" not in out
+
+    @pytest.mark.asyncio
     async def test_falls_back_to_regex_split_without_field_list(self):
         mcp, seen = self._make([])  # customFields returns nothing
         out = await _get_tool_fn(mcp, "create_issue")(
@@ -897,6 +909,17 @@ class TestTransitionIssue:
         assert "State Closed" not in seen
 
     @pytest.mark.asyncio
+    async def test_stage_field_is_not_replaced_by_priority(self):
+        mcp, seen = self._make(state_field="Stage", current="Backlog",
+                               after_state="Ready")
+        out = await _get_tool_fn(mcp, "transition_issue")(
+            issue_id="PROJ-7", state="Ready",
+        )
+        assert "Stage Ready" in seen
+        assert "Priority Ready" not in seen
+        assert "Backlog → Ready" in out
+
+    @pytest.mark.asyncio
     async def test_failed_set_fields_reported_but_transition_attempted(self):
         mcp, seen = self._make(after_state="To Do", fail_field_cmds=True)
         out = await _get_tool_fn(mcp, "transition_issue")(
@@ -920,15 +943,15 @@ class TestTransitionIssue:
 
 
 class TestUpdateIssueCommandFallback:
-    def _make(self, *, fail_parts=()):
+    def _make(self, *, fail_parts=(), field_names=None):
         mcp = FastMCP("test")
         client = MagicMock()
         seen: list[str] = []
+        field_names = field_names or ["State", "Assignee", "Product"]
 
         async def _get(path, params=None):
             if path.endswith("/customFields"):
-                return [{"field": {"name": n}} for n in
-                        ["State", "Assignee", "Product"]]
+                return [{"field": {"name": n}} for n in field_names]
             return {
                 "idReadable": "PROJ-9", "summary": "t", "description": "",
                 "customFields": [{"name": "State", "value": {"name": "Open"}}],
@@ -979,3 +1002,20 @@ class TestUpdateIssueCommandFallback:
         assert "State To Do" in seen
         assert "Could not apply:" in out
         assert "Assignee jdoe" in out
+
+    @pytest.mark.asyncio
+    async def test_braced_multiword_values_are_split_before_update(self):
+        mcp, seen = self._make(
+            field_names=["State", "Target Release", "Workstream"],
+        )
+        out = await _get_tool_fn(mcp, "update_issue")(
+            issue_id="PROJ-9",
+            command="Target Release {Production v1} Workstream {Release Ready}",
+        )
+        assert "Target Release Production v1" in seen
+        assert "Workstream Release Ready" in seen
+        # The JOINED entry is the mock's record of the pre-fallback call;
+        # real YouTrackClient.execute_command strips those input-only braces.
+        api_queries = [q for q in seen if not q.startswith("JOINED:")]
+        assert not any("{" in q or "}" in q for q in api_queries)
+        assert "Could not apply:" not in out

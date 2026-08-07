@@ -184,24 +184,23 @@ async def apply_field_commands(client, issue_ref: dict, command: str,
                                get_field_names) -> list[str]:
     """Apply a (possibly multi-field) command to one issue, resiliently.
 
-    Strategy (ADR-019/021): try the whole command bare in one call; on
-    failure split per-field using the project's real field names (regex
-    fallback) and apply clause-by-clause; rejoin any failed clauses for one
-    last combined attempt. Returns human-readable failure strings ("" == all
-    applied); never raises for command-level errors.
+    Multi-field commands are split using the project's real field names before
+    they are sent. This prevents YouTrack from interpreting a value such as
+    ``{Production v1}`` as command syntax. A single-field command is sent as a
+    bare command. If individual clauses fail, rejoin the failed clauses once
+    as a compatibility fallback for workflows that require atomic commands.
+    Returns human-readable failure strings ("" == all applied); never raises
+    for command-level errors.
     """
     failed: list[str] = []
     if not command:
         return failed
-    whole = strip_braces(command)
-    try:
-        await client.post(
-            _COMMANDS_API, json={"query": whole, "issues": [issue_ref]},
-        )
-        return failed  # full command worked
-    except (httpx.HTTPStatusError, ValueError):
-        pass  # fall through to split (400 parse *and* 401/403 perm)
     clauses = split_field_clauses(command, await get_field_names())
+    # With known project fields, a multi-field command must be sent clause by
+    # clause. The fallback splitter still gives us a best-effort bare command
+    # when metadata is unavailable.
+    if len(clauses) <= 1:
+        clauses = [strip_braces(command)]
     split_failed: list[str] = []
     for cmd in clauses:
         try:
@@ -211,8 +210,9 @@ async def apply_field_commands(client, issue_ref: dict, command: str,
         except (httpx.HTTPStatusError, ValueError):
             split_failed.append(cmd)
     if split_failed:
-        # Rejoin failed splits and retry as one command (multi-field
-        # combinations occasionally parse together but not alone).
+        # Rejoin failed splits and retry as one command (some workflows
+        # require an atomic multi-field update). This also obtains the real
+        # YouTrack error text for a single failed clause.
         rejoined = " ".join(split_failed)
         try:
             await client.post(

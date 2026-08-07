@@ -157,23 +157,21 @@ async def describe_workflow(client: Any, project: str, *, force: bool = False) -
     status_field = ""
     status_field_id = ""
     values: list[tuple[str, str]] = []
+    state_candidate: tuple[str, str, list[tuple[str, str]], list[str]] | None = None
+    named_candidates: list[tuple[str, str, list[tuple[str, str]], list[str]]] = []
     for item in metadata:
         field = item.get("field") or {}
         name = str(field.get("name") or "").strip()
         field_type = str((field.get("fieldType") or {}).get("id") or "").lower()
         bundle_values = (item.get("bundle") or {}).get("values") or []
-        # Recognize state/status/stage fields from server metadata.
-        looks_like_status = name.casefold() in {"state", "status", "stage"} or "state" in field_type or "enum" in field_type
-        if not status_field and not looks_like_status:
+        if not name:
             continue
-        status_field = name
-        status_field_id = str(field.get("id") or "")
-        values = [
+        field_values = [
             (str(v.get("name")), str(v.get("id") or ""))
             for v in bundle_values
             if isinstance(v, dict) and v.get("name") and not v.get("archived")
         ]
-        metadata_resolved = [
+        resolved = [
             str(v.get("name"))
             for v in bundle_values
             if isinstance(v, dict)
@@ -181,7 +179,18 @@ async def describe_workflow(client: Any, project: str, *, force: bool = False) -
             and not v.get("archived")
             and v.get("isResolved") is True
         ]
-        break
+        candidate = (name, str(field.get("id") or ""), field_values, resolved)
+        if name.casefold() in {"state", "status", "stage"}:
+            named_candidates.append(candidate)
+        elif state_candidate is None and "state" in field_type:
+            # A true State field may have a custom display name. Do not use
+            # generic enum fields here: Priority, Severity, Type, etc. are
+            # all enums but are not workflow fields.
+            state_candidate = candidate
+
+    candidate = (named_candidates[0] if named_candidates else state_candidate)
+    if candidate:
+        status_field, status_field_id, values, metadata_resolved = candidate
 
     if not status_field:
         status_field = "State"

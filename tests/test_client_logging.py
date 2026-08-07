@@ -35,6 +35,33 @@ class TestClientErrorLogLevel:
         assert all(r.levelno <= logging.WARNING for r in records)
         assert any(r.levelno == logging.WARNING for r in records)
 
+
+class TestExecuteCommandNormalization:
+    @pytest.mark.asyncio
+    async def test_strips_input_only_braces_before_post(self):
+        captured = {}
+
+        def transport(request):
+            captured["body"] = request.read()
+            return httpx.Response(200, json={}, request=request)
+
+        client = _make_client()
+        client._client = httpx.AsyncClient(
+            transport=httpx.MockTransport(transport),
+            base_url="https://example.invalid",
+        )
+
+        await client.execute_command(
+            {"idReadable": "PROJ-1"},
+            "Target Release {Production v1} Workstream {Release Ready}",
+        )
+
+        import json
+        body = json.loads(captured["body"])
+        assert body["query"] == "Target Release Production v1 Workstream Release Ready"
+        assert "{" not in body["query"]
+        assert "}" not in body["query"]
+
     @pytest.mark.asyncio
     async def test_404_logs_as_warning_not_error(self, caplog):
         client = _make_client()

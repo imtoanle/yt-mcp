@@ -292,8 +292,8 @@ def register(mcp, resolver: InstanceResolver):
 
         # Product is always a separate command (multi-word values).
         # The user command goes through commands.apply_field_commands:
-        # whole-bare first, then field-aware split, then rejoin (ADR-019/021).
-        product_cmd = f"Product {product}" if product else ""
+        # field-aware split first, then a compatibility rejoin (ADR-019/021).
+        product_cmd = f"Product {strip_braces(product).strip()}" if product else ""
         failed_commands: list[str] = []
         # Field list fetched at most once, shared by the direct + draft paths.
         field_names = make_field_names_getter(client, project_id)
@@ -457,15 +457,15 @@ def register(mcp, resolver: InstanceResolver):
         # Build command string from explicit params + raw command
         commands = []
         if state:
-            commands.append(f"{status_field} {state}")
+            commands.append(f"{status_field} {strip_braces(state).strip()}")
         if assignee:
-            commands.append(f"Assignee {assignee}")
+            commands.append(f"Assignee {strip_braces(assignee).strip()}")
         if product:
-            commands.append(f"Product {product}")
+            commands.append(f"Product {strip_braces(product).strip()}")
         if add_tag:
-            commands.append(f"tag {add_tag}")
+            commands.append(f"tag {strip_braces(add_tag).strip()}")
         if remove_tag:
-            commands.append(f"untag {remove_tag}")
+            commands.append(f"untag {strip_braces(remove_tag).strip()}")
         if command:
             commands.append(command)
 
@@ -617,7 +617,7 @@ def register(mcp, resolver: InstanceResolver):
             # Preserve the pre-config behavior for projects that expose a
             # differently named field in the issue response.
             for cf in before.get("customFields", []):
-                if cf.get("name") in ("State", "Status"):
+                if str(cf.get("name", "")).casefold() in {"state", "status", "stage"}:
                     state_field = cf["name"]
                     break
         old_state = _get_custom_field(before, state_field) or _resolve_state(before, state_field)

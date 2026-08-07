@@ -31,6 +31,24 @@ class FakeClient:
         }]
 
 
+class PriorityBeforeStageClient(FakeClient):
+    async def get(self, path, params=None):
+        self.get_calls += 1
+        return [
+            {
+                "field": {"id": "priority", "name": "Priority", "fieldType": {"id": "enum"}},
+                "bundle": {"values": [{"id": "p1", "name": "Show-stopper"}]},
+            },
+            {
+                "field": {"id": "stage", "name": "Stage", "fieldType": {"id": "State"}},
+                "bundle": {"values": [
+                    {"id": "s1", "name": "Backlog"},
+                    {"id": "s2", "name": "Ready"},
+                ]},
+            },
+        ]
+
+
 @pytest.mark.asyncio
 async def test_metadata_resolves_stage_and_resolved_values(monkeypatch):
     invalidate_workflow_cache()
@@ -52,6 +70,14 @@ async def test_metadata_is_cached_and_resolved_values_come_from_server(monkeypat
     assert first == second
     assert client.project_calls == 1
     assert client.get_calls == 1
+
+
+@pytest.mark.asyncio
+async def test_priority_never_wins_over_named_stage_field():
+    invalidate_workflow_cache()
+    descriptor = await describe_workflow(PriorityBeforeStageClient(), "AIC")
+    assert descriptor.status_field == "Stage"
+    assert descriptor.value_names == ("Backlog", "Ready")
 
 
 def test_status_accessor_and_query_project():
