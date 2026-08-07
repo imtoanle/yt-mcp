@@ -75,7 +75,9 @@ def build_state_clause(states: list[str]) -> str:
     return "State: " + ", ".join(f"{{{s}}}" for s in states)
 
 
-def normalize_issue(data: dict, include_comments: bool = True) -> dict:
+def normalize_issue(
+    data: dict, include_comments: bool = True, status_field: str = "State"
+) -> dict:
     """Flatten a YT issue response into a JSON-friendly dict.
 
     YT's native shape has `customFields` as a list of `{name, value}` pairs
@@ -120,7 +122,7 @@ def normalize_issue(data: dict, include_comments: bool = True) -> dict:
         "id": data.get("idReadable", ""),
         "summary": data.get("summary", "") or "",
         "description": data.get("description") or "",
-        "state": _resolve_state(data),
+        "state": _resolve_state(data, status_field),
         "priority": _resolve_priority(data),
         "assignee": _resolve_assignee(data),
         "assignee_login": _resolve_assignee_login(data),
@@ -139,7 +141,7 @@ def normalize_issue(data: dict, include_comments: bool = True) -> dict:
             links.append({
                 "id": linked.get("idReadable", ""),
                 "summary": linked.get("summary", "") or "",
-                "state": _linked_state(linked),
+                "state": _linked_state(linked, status_field),
                 "assignee": _get_custom_field(linked, "Assignee") or "",
                 "link_type": link_type,
                 "direction": direction,
@@ -263,7 +265,7 @@ def _get_custom_field(issue: dict, field_name: str) -> str | None:
     return None
 
 
-def _linked_state(linked: dict) -> str:
+def _linked_state(linked: dict, status_field: str = "State") -> str:
     """State of a linked issue, tolerant of where YT actually puts it.
 
     Issues have NO top-level `state` field — State is a custom field, so a
@@ -275,7 +277,9 @@ def _linked_state(linked: dict) -> str:
     ls = linked.get("state")
     if isinstance(ls, dict) and ls.get("name"):
         return ls["name"]
-    return _get_custom_field(linked, "State") or ""
+    from yt_mcp.workflow import status_value
+    value = status_value(linked, status_field)
+    return "" if value == "Unknown" else value
 
 
 def get_product(issue: dict) -> str:
@@ -283,14 +287,15 @@ def get_product(issue: dict) -> str:
     return _get_custom_field(issue, "Product") or ""
 
 
-def _resolve_state(issue: dict) -> str:
+def _resolve_state(issue: dict, status_field: str = "State") -> str:
     """Get state name from top-level field or customFields fallback."""
     state = issue.get("state")
     if state and isinstance(state, dict):
         name = state.get("name")
         if name:
             return name
-    return _get_custom_field(issue, "State") or "Unknown"
+    from yt_mcp.workflow import status_value
+    return status_value(issue, status_field)
 
 
 def _resolve_priority(issue: dict) -> str:
@@ -334,13 +339,13 @@ def _resolve_assignee_login(issue: dict) -> str | None:
     return None
 
 
-def format_issue_list(issues: list) -> str:
+def format_issue_list(issues: list, status_field: str = "State") -> str:
     if not issues:
         return "No issues found."
     lines = []
     for issue in issues:
         assignee_name = _resolve_assignee(issue)
-        state_name = _resolve_state(issue)
+        state_name = _resolve_state(issue, status_field)
         product = get_product(issue)
         if COMPACT:
             prod_str = f"|{product}" if product else ""
@@ -383,8 +388,10 @@ def _truncate_desc(desc: str, limit: int = _DESC_TRUNCATE_LIMIT) -> str:
     )
 
 
-def format_issue_detail(data: dict, comment_chars: int = 200) -> str:
-    state_name = _resolve_state(data)
+def format_issue_detail(
+    data: dict, comment_chars: int = 200, status_field: str = "State"
+) -> str:
+    state_name = _resolve_state(data, status_field)
     priority_name = _resolve_priority(data)
     assignee_name = _resolve_assignee(data)
     product = get_product(data)
@@ -413,7 +420,7 @@ def format_issue_detail(data: dict, comment_chars: int = 200) -> str:
             lt = (link.get("linkType") or {}).get("name", "?")
             d = link.get("direction", "?")
             for linked in link.get("issues") or []:
-                st = _linked_state(linked)
+                st = _linked_state(linked, status_field)
                 parts.append(f"{lt}({d}):{linked.get('idReadable', '?')}[{st}]")
         comments = dedupe_comments(data.get("comments") or [])
         if comments:
@@ -452,7 +459,7 @@ def format_issue_detail(data: dict, comment_chars: int = 200) -> str:
             link_type = (link.get("linkType") or {}).get("name", "?")
             direction = link.get("direction", "?")
             for linked in link.get("issues") or []:
-                linked_state = _linked_state(linked)
+                linked_state = _linked_state(linked, status_field)
                 state_str = f" [{linked_state}]" if linked_state else ""
                 link_lines.append(
                     f"- **{link_type}** ({direction}): "

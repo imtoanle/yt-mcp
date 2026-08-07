@@ -45,7 +45,7 @@ class TestToolRegistration:
         register_all(mcp, resolver, config)
 
         tools = _get_tool_names(mcp)
-        assert len(tools) == 83, f"Expected 83 tools, got {len(tools)}: {sorted(tools)}"
+        assert len(tools) == 86, f"Expected 86 tools, got {len(tools)}: {sorted(tools)}"
 
     def test_expected_tools_present(self):
         mcp = FastMCP("test")
@@ -63,6 +63,9 @@ class TestToolRegistration:
             "check_task_creation", "get_creation_activity", "get_project_health",
             "list_projects", "get_project_fields", "get_agiles", "get_agile_board", "create_agile_board",
             "delete_agile_board", "get_sprint_board",
+            "create_project_field",
+            "update_project_field_bundle",
+            "update_agile_board",
             "create_sprint", "update_sprint", "add_issues_to_sprint",
             "get_active_sprint_issues",
             "list_tags", "list_saved_searches", "run_saved_search",
@@ -159,6 +162,9 @@ class TestToolRegistration:
             "add_work_item", "update_work_item", "delete_work_item",
             "bulk_update_execute", "bulk_rollback",
             "create_agile_board", "delete_agile_board",
+            "create_project_field",
+            "update_project_field_bundle",
+            "update_agile_board",
             "create_sprint", "update_sprint", "add_issues_to_sprint",
             "apply_translations", "rollback_issue",
             "create_article", "update_article", "delete_article",
@@ -175,7 +181,7 @@ class TestToolRegistration:
         register_all(mcp, resolver, config=None)
 
         tools = _get_tool_names(mcp)
-        assert len(tools) == 83
+        assert len(tools) == 86
 
 
 class TestCoreToolset:
@@ -209,4 +215,4 @@ class TestCoreToolset:
         assert "create_issue" not in names
 
     def test_full_unchanged(self):
-        assert len(self._register(toolset="full")) == 83
+        assert len(self._register(toolset="full")) == 86

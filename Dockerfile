@@ -17,7 +17,7 @@ USER mcp
 EXPOSE 8000
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-    CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/sse')" || exit 1
+    CMD python -c "import socket; s=socket.create_connection(('127.0.0.1',8000),2); s.close()" || exit 1
 
 ENTRYPOINT ["yt-mcp"]
-CMD ["--transport", "sse", "--port", "8000"]
+CMD ["--transport", "streamable-http", "--port", "8000"]

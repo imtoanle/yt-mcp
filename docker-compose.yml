@@ -3,6 +3,7 @@ services:
     image: velesnitski/yt-mcp
     ports:
       - "8000:8000"
+    command: ["--transport", "streamable-http", "--port", "8000"]
     environment:
       - YOUTRACK_URL=https://your-instance.youtrack.cloud
       - YOUTRACK_TOKEN=perm:your-token-here

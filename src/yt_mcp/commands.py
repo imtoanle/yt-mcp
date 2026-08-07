@@ -34,6 +34,24 @@ CMD_TOKEN_RE = re.compile(r"\{([^}]*)\}|(\S+)")
 _COMMANDS_API = "/api/commands"
 
 
+def issue_ref_from_data(data: dict | None, fallback_id: str = "") -> dict:
+    """Build a YouTrack command issue reference from an API response.
+
+    YouTrack accepts ``idReadable`` for most command requests, but some
+    command paths (notably issue-type updates on newer Cloud instances)
+    require the database entity ``id`` as well.  Keep both identifiers when
+    the issue response provides them.
+    """
+    data = data or {}
+    ref: dict[str, str] = {}
+    if data.get("id"):
+        ref["id"] = data["id"]
+    readable = data.get("idReadable") or fallback_id
+    if readable:
+        ref["idReadable"] = readable
+    return ref
+
+
 def strip_braces(command: str) -> str:
     """Remove the input-only brace grouping before a command reaches YT."""
     return command.replace("{", "").replace("}", "")
