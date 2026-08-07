@@ -1,5 +1,6 @@
 from yt_mcp.resolver import InstanceResolver
 from yt_mcp.templates import ISSUE_TEMPLATES, build_description
+from yt_mcp.commands import issue_ref_from_data
 
 
 def register(mcp, resolver: InstanceResolver):
@@ -58,7 +59,9 @@ def register(mcp, resolver: InstanceResolver):
 
         product_str = ""
         if product:
-            await client.execute_command(issue_id, f"Product {product}")
+            await client.execute_command(
+                issue_ref_from_data(data, issue_id), f"Product {product}"
+            )
             product_str = f"\n**Product:** {product}"
 
         return (

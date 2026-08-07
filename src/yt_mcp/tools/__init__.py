@@ -1,7 +1,7 @@
 from yt_mcp.config import YouTrackConfig
 from yt_mcp.resolver import InstanceResolver
 from yt_mcp.logging import logged
-from yt_mcp.tools import issues, comments, attachments, templates, history, bulk, projects, sprints, discovery, translate, impact, users, articles, dashboard, monitoring, journey, deadlines, pulse, handoffs, time_report, releases
+from yt_mcp.tools import issues, comments, attachments, templates, history, bulk, projects, project_admin, sprints, discovery, translate, impact, users, articles, dashboard, monitoring, journey, deadlines, pulse, handoffs, time_report, releases
 
 # Tools that modify data — blocked in read-only mode
 WRITE_TOOLS = frozenset({
@@ -23,6 +23,9 @@ WRITE_TOOLS = frozenset({
     "bulk_rollback",
     "create_agile_board",
     "delete_agile_board",
+    "create_project_field",
+    "update_project_field_bundle",
+    "update_agile_board",
     "create_sprint",
     "update_sprint",
     "add_issues_to_sprint",
@@ -72,7 +75,7 @@ def _registered_tools(mcp) -> dict:
 
 def register_all(mcp, resolver: InstanceResolver, config: YouTrackConfig | None = None):
     # Collect all tools first, then filter
-    modules = [issues, comments, attachments, templates, history, bulk, projects, sprints, discovery, translate, impact, users, articles, dashboard, monitoring, journey, deadlines, pulse, handoffs, time_report, releases]
+    modules = [issues, comments, attachments, templates, history, bulk, projects, project_admin, sprints, discovery, translate, impact, users, articles, dashboard, monitoring, journey, deadlines, pulse, handoffs, time_report, releases]
     for module in modules:
         module.register(mcp, resolver)
 

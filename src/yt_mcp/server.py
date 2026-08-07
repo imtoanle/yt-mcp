@@ -29,7 +29,7 @@ class ServerBundle:
     oauth_provider: object | None
 
 
-def build_server() -> ServerBundle:
+def build_server(host: str = "0.0.0.0", port: int = 8000) -> ServerBundle:
     """Construct the fully-wired MCP server (logging, Sentry, clients, tools)."""
     logger = setup_logging()
     setup_sentry()
@@ -56,9 +56,15 @@ def build_server() -> ServerBundle:
             access_code=access_code,
             server_url=oauth_url,
         )
-        mcp = FastMCP(_SERVER_NAME, auth=auth_settings, auth_server_provider=oauth_provider)
+        mcp = FastMCP(
+            _SERVER_NAME,
+            host=host,
+            port=port,
+            auth=auth_settings,
+            auth_server_provider=oauth_provider,
+        )
     else:
-        mcp = FastMCP(_SERVER_NAME)
+        mcp = FastMCP(_SERVER_NAME, host=host, port=port)
 
     # serverInfo.version otherwise reports the mcp SDK's own version (FastMCP
     # doesn't expose a version kwarg) — misleading for any client that reads
@@ -104,7 +110,7 @@ def main():
     )
     args = parser.parse_args()  # --version exits here, before any construction
 
-    bundle = build_server()
+    bundle = build_server(host=args.host, port=args.port)
     mcp = bundle.mcp
 
     if args.transport == "stdio":
@@ -129,7 +135,9 @@ def main():
         ])
         uvicorn.run(app, host=args.host, port=args.port)
     else:
-        mcp.run(transport=args.transport, host=args.host, port=args.port)
+        # FastMCP 1.28 moved HTTP bind settings to the constructor; run()
+        # accepts the transport (and mount path) only.
+        mcp.run(transport=args.transport)
 
 
 if __name__ == "__main__":

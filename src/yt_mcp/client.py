@@ -66,6 +66,16 @@ class YouTrackClient:
     async def _handle_error(self, resp: httpx.Response) -> None:
         """Extract YouTrack error message for 400/404 responses, raise for other errors."""
         if resp.status_code in (400, 404):
+            # Keep the complete upstream error body in structured logs. This
+            # is essential for YouTrack's generic 400 messages such as
+            # "Invalid entity type", where the useful field-level detail is
+            # often present only in the response JSON. The response body does
+            # not contain our Authorization header; cap only pathological
+            # responses so an upstream server cannot grow local logs without
+            # bound.
+            response_body = resp.text
+            if len(response_body) > 16_384:
+                response_body = response_body[:16_384] + "...[truncated]"
             try:
                 error_data = resp.json()
                 error_msg = error_data.get(
@@ -86,7 +96,13 @@ class YouTrackClient:
             # only escalates >=ERROR to events; warnings stay as breadcrumbs.
             _logger.warning(
                 str(error),
-                extra={"error_type": "youtrack_api", "tool": resp.request.url.path},
+                extra={
+                    "error_type": "youtrack_api",
+                    "tool": resp.request.url.path,
+                    "response_status": resp.status_code,
+                    "response_content_type": resp.headers.get("content-type", ""),
+                    "response_body": response_body,
+                },
             )
             raise error
         if resp.status_code in (401, 403):
@@ -134,12 +150,19 @@ class YouTrackClient:
         resp = await self._client.delete(path)
         await self._handle_error(resp)
 
-    async def execute_command(self, issue_id: str, command: str) -> None:
+    async def execute_command(self, issue_id: str | dict, command: str) -> None:
+        """Apply a command using an issue reference.
+
+        Callers that already fetched an issue should pass its response dict so
+        both the database ``id`` and readable ID can be sent.  String callers
+        retain the historical ``idReadable`` behavior.
+        """
+        issue_ref = issue_id if isinstance(issue_id, dict) else {"idReadable": issue_id}
         await self.post(
             "/api/commands",
             json={
                 "query": command,
-                "issues": [{"idReadable": issue_id}],
+                "issues": [issue_ref],
             },
         )
 

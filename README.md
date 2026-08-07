@@ -4,7 +4,7 @@
 [![Python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 [![Release](https://img.shields.io/github/v/release/velesnitski/yt-mcp)](https://github.com/velesnitski/yt-mcp/releases)
-[![Tools](https://img.shields.io/badge/tools-66-purple.svg)](#available-tools-66)
+[![Tools](https://img.shields.io/badge/tools-86-purple.svg)](#available-tools-86)
 [![Docker](https://img.shields.io/badge/docker-velesnitski%2Fyt--mcp-blue?logo=docker)](https://hub.docker.com/r/velesnitski/yt-mcp)
 [![Stars](https://img.shields.io/github/stars/velesnitski/yt-mcp?style=social)](https://github.com/velesnitski/yt-mcp/stargazers)
 
@@ -194,7 +194,7 @@ Gives MCP clients live access to your YouTrack instance. Instead of opening the 
 - *"Log 2 hours of development on PROJ-1828"*
 - *"Find articles about deployment"*
 
-### Available tools (66)
+### Available tools (86)
 
 #### Issues (18)
 
@@ -256,6 +256,16 @@ Gives MCP clients live access to your YouTrack instance. Instead of opening the 
 | `get_project_fields` | List custom fields with required status and valid values (use before `create_issue`) |
 | `get_current_user` | Get the authenticated user's profile |
 | `search_users` | Search users by name, login, or email |
+
+#### Project schema administration (3)
+
+These tools are write operations and default to `dry_run=true`. Review the returned JSON plan, then pass `dry_run=false` to apply it. They never delete fields or bundle values.
+
+| Tool | Description |
+|---|---|
+| `create_project_field` | Create/reuse a custom-field prototype, attach it to a project, and optionally add enum/state values |
+| `update_project_field_bundle` | Add enum/state values and mark existing state values resolved |
+| `update_agile_board` | Set ordered visible board columns using YouTrack field-value IDs; validate hidden terminal states |
 
 #### Discovery & cross-issue analysis (6)
 
@@ -334,6 +344,7 @@ Gives MCP clients live access to your YouTrack instance. Instead of opening the 
 | `YOUTRACK_LOG_FILE` | No | Error log path (default: `~/.yt-mcp/yt-mcp.log`) |
 | `YOUTRACK_ANALYTICS_FILE` | No | Analytics log path (default: `~/.yt-mcp/analytics.log`) |
 | `YOUTRACK_COMPACT` | No | Set to `1` to strip markdown from tool responses (~60% token savings) |
+| `YOUTRACK_WORKFLOW_CACHE_TTL` | No | Workflow metadata cache TTL in seconds (default `300`, capped at `3600`) |
 
 ## Verify the server works
 
@@ -386,7 +397,7 @@ printf '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"capabilities":{
     uvx --from git+https://github.com/velesnitski/yt-mcp yt-mcp
 ```
 
-You should see all 66 tools listed.
+You should see all 86 tools listed.
 
 ## Setup for Windows
 
@@ -564,7 +575,7 @@ Put it behind a reverse proxy (Caddy, nginx, Cloudflare Tunnel) for HTTPS.
 
 ### 3. Use it
 
-Start a conversation in claude.ai and ask about your YouTrack issues. All 66 tools are available.
+Start a conversation in claude.ai and ask about your YouTrack issues. All 86 tools are available.
 
 > Without `YOUTRACK_OAUTH_URL`, OAuth is disabled and the server works in standard mode (stdio/SSE without auth) — no changes to existing setups.
 
@@ -591,6 +602,9 @@ uvx --from git+https://github.com/velesnitski/yt-mcp yt-mcp --transport streamab
 ```
 
 The server will be available at `http://localhost:8000/mcp`.
+
+For OpenAI MCP connectors and secure MCP tunnels, use the streamable HTTP URL
+`http://localhost:8000/mcp` (or the public HTTPS URL that forwards to it).
 
 ### CLI options
 
@@ -628,7 +642,8 @@ docker run -d --name youtrack-mcp \
   velesnitski/yt-mcp
 ```
 
-The server will be available at `http://localhost:8000/sse`.
+The image defaults to streamable HTTP and is available at
+`http://localhost:8000/mcp`. Pass `--transport sse` only for an SSE client.
 
 **Using docker-compose:**
 

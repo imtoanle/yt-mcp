@@ -2,7 +2,9 @@ import re
 from datetime import datetime, timezone
 
 from yt_mcp.resolver import InstanceResolver
+from yt_mcp.errors import UserInputError
 from yt_mcp.formatters import _resolve_state, _resolve_assignee, _get_custom_field, compact_lines, escape_query_value
+from yt_mcp.workflow import project_from_issue_id
 
 _AGILE_URL_RE = re.compile(r"/agiles/([\d-]+)")
 _BOARD_ID_RE = re.compile(r"^\d+-\d+$")
@@ -145,7 +147,7 @@ def register(mcp, resolver: InstanceResolver):
         client = resolver.resolve(instance)
         project_id = await client.resolve_project_id(project)
         if not project_id:
-            return f"Project '{project}' not found."
+            raise UserInputError(f"Project '{project}' not found.")
 
         fields_data = []
         for endpoint in (
@@ -324,7 +326,10 @@ def register(mcp, resolver: InstanceResolver):
         if not resolved_id and _BOARD_ID_RE.match(board_name.strip()):
             resolved_id = board_name.strip()
 
-        fields = "id,name,currentSprint(id,name),sprints(id,name,start,finish,archived)"
+        fields = (
+            "id,name,projects(shortName),columnSettings(field(name)),"
+            "currentSprint(id,name),sprints(id,name,start,finish,archived)"
+        )
 
         if resolved_id:
             try:
@@ -347,6 +352,12 @@ def register(mcp, resolver: InstanceResolver):
 
         board_id = board["id"]
         board_display_name = board.get("name", board_name)
+        board_projects = board.get("projects") or []
+        board_project = (board_projects[0] or {}).get("shortName", "") if board_projects else ""
+        board_status_field = (
+            ((board.get("columnSettings") or {}).get("field") or {}).get("name")
+            or "State"
+        )
 
         sprint_id = None
         sprint_name = None
@@ -413,7 +424,9 @@ def register(mcp, resolver: InstanceResolver):
         buckets: dict[str, list] = {name: [] for name in col_names}
         other: list = []
         for issue in all_issues:
-            state = _resolve_state(issue)
+            project_short = project_from_issue_id(issue.get("idReadable", ""))
+            status_field = board_status_field if not project_short or project_short.casefold() == board_project.casefold() else "State"
+            state = _resolve_state(issue, status_field)
             target = next(
                 (name for name in col_names if name.lower() == (state or "").lower()),
                 None,

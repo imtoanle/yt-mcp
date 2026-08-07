@@ -10,7 +10,12 @@ from yt_mcp.formatters import format_issue_list, format_issue_detail, _resolve_s
 from yt_mcp.commands import (
     CMD_FIELD_RE, CMD_KEYWORDS,
     apply_field_commands, cmd_error_text, get_project_field_names,
-    make_field_names_getter, split_field_clauses, strip_braces,
+    issue_ref_from_data, make_field_names_getter, split_field_clauses,
+    strip_braces,
+)
+from yt_mcp.workflow import (
+    describe_workflow,
+    project_from_issue_id,
 )
 
 # Backwards-compatible aliases (tests and older callers import these here).
@@ -74,7 +79,7 @@ def register(mcp, resolver: InstanceResolver):
                 "$top": str(max_results),
             },
         )
-        result = format_issue_list(data)
+        result = format_issue_list(data, status_field="State")
 
         count = len(data)
         if count == 0:
@@ -156,11 +161,15 @@ def register(mcp, resolver: InstanceResolver):
             # Power override: caller asked for specific fields — return raw
             # so they get exactly what they requested. Otherwise normalize
             # to the cross-tool JSON shape.
-            payload = data if fields else normalize_issue(data, include_comments=include_comments)
+            status_field = "State"
+            payload = data if fields else normalize_issue(
+                data, include_comments=include_comments, status_field=status_field
+            )
             if hidden and isinstance(payload, dict):
                 payload["comments_hidden"] = hidden
             return json.dumps(payload, indent=2, ensure_ascii=False)
-        out = format_issue_detail(data, comment_chars=comment_chars)
+        status_field = "State"
+        out = format_issue_detail(data, comment_chars=comment_chars, status_field=status_field)
         if hidden:
             out += f"\n_({hidden} service/bot comments hidden — include_bots=True to show)_"
         return out
@@ -236,7 +245,10 @@ def register(mcp, resolver: InstanceResolver):
             if fields:
                 # Power override: return raw response array, no normalization.
                 return json.dumps(data, indent=2, ensure_ascii=False)
-            normalized = [normalize_issue(i, include_comments=include_comments) for i in data]
+            normalized = []
+            for i in data:
+                status_field = "State"
+                normalized.append(normalize_issue(i, include_comments=include_comments, status_field=status_field))
             return json.dumps(normalized, indent=2, ensure_ascii=False)
 
         # report (compact): one line per issue + a count header.
@@ -246,7 +258,7 @@ def register(mcp, resolver: InstanceResolver):
             missing = [i for i in id_list if i not in returned_ids]
             lines.append(f"_Missing (not found or access denied): {', '.join(missing)}_")
         lines.append("")
-        lines.append(format_issue_list(data))
+        lines.append(format_issue_list(data, status_field="State"))
         return compact_lines(lines)
 
     @mcp.tool()
@@ -286,8 +298,7 @@ def register(mcp, resolver: InstanceResolver):
         # Field list fetched at most once, shared by the direct + draft paths.
         field_names = make_field_names_getter(client, project_id)
 
-        async def _apply_commands(target_id: str, *, use_internal_id: bool = False):
-            issue_ref = {"id": target_id} if use_internal_id else {"idReadable": target_id}
+        async def _apply_commands(issue_ref: dict):
             if product_cmd:
                 try:
                     await client.post(
@@ -304,7 +315,7 @@ def register(mcp, resolver: InstanceResolver):
         try:
             data = await client.post("/api/issues", json=json_body)
             issue_id = data.get("idReadable", "?")
-            await _apply_commands(issue_id)
+            await _apply_commands(issue_ref_from_data(data, issue_id))
         except YouTrackPermissionError as perm:
             # No Create Issue permission (client maps 401/403 to this, clean
             # and URL-free). Do NOT fall into the draft path — that would
@@ -335,7 +346,7 @@ def register(mcp, resolver: InstanceResolver):
             draft_id = draft.get("id", "")
             if not draft_id:
                 raise
-            await _apply_commands(draft_id, use_internal_id=True)
+            await _apply_commands({"id": draft_id})
             # Publish draft as a real issue (empty body — use draft's data)
             try:
                 data = await client.post(
@@ -403,14 +414,17 @@ def register(mcp, resolver: InstanceResolver):
         before = await client.get(
             f"/api/issues/{issue_id}",
             params={
-                "fields": "idReadable,summary,description,"
+                "fields": "id,idReadable,summary,description,"
                 "state(name),assignee(name),tags(name),"
                 "customFields(name,value(name,login))",
             },
         )
 
         old_summary = before.get("summary", "?")
-        old_state = _resolve_state(before)
+        project = (before.get("project") or {}).get("shortName") or project_from_issue_id(issue_id)
+        workflow = await describe_workflow(client, project) if project else None
+        status_field = workflow.status_field if workflow else "State"
+        old_state = _resolve_state(before, status_field)
         old_assignee = _resolve_assignee(before)
         old_tags = [t.get("name", "") for t in before.get("tags", [])]
 
@@ -443,7 +457,7 @@ def register(mcp, resolver: InstanceResolver):
         # Build command string from explicit params + raw command
         commands = []
         if state:
-            commands.append(f"State {state}")
+            commands.append(f"{status_field} {state}")
         if assignee:
             commands.append(f"Assignee {assignee}")
         if product:
@@ -458,14 +472,16 @@ def register(mcp, resolver: InstanceResolver):
         failed_cmds: list[str] = []
         if commands:
             try:
-                await client.execute_command(issue_id, " ".join(commands))
+                await client.execute_command(
+                    issue_ref_from_data(before, issue_id), " ".join(commands)
+                )
             except (httpx.HTTPStatusError, ValueError):
                 # The joined multi-field command can fail to parse as one
                 # string (multi-word values) or die on a single restricted
                 # field. Retry each part separately so one bad field no
                 # longer aborts the whole update with a raw error; the user
                 # `command` part gets the full whole→split→rejoin treatment.
-                issue_ref = {"idReadable": issue_id}
+                issue_ref = issue_ref_from_data(before, issue_id)
                 project_short = issue_id.rsplit("-", 1)[0]
 
                 async def _names() -> list[str]:
@@ -494,7 +510,7 @@ def register(mcp, resolver: InstanceResolver):
                 "customFields(name,value(name,login)),tags(name)",
             },
         )
-        new_state = _resolve_state(after)
+        new_state = _resolve_state(after, status_field)
         new_assignee = _resolve_assignee(after)
         new_tags = [t.get("name", "") for t in after.get("tags", [])]
 
@@ -508,7 +524,7 @@ def register(mcp, resolver: InstanceResolver):
         if summary and summary != old_summary:
             changes.append(f"**Summary:** {old_summary} → {summary}")
         if new_state != old_state:
-            changes.append(f"**State:** {old_state} → {new_state}")
+            changes.append(f"**{status_field}:** {old_state} → {new_state}")
         if new_assignee != old_assignee:
             changes.append(f"**Assignee:** {old_assignee} → {new_assignee}")
         if new_tags != old_tags:
@@ -588,25 +604,28 @@ def register(mcp, resolver: InstanceResolver):
             before = await client.get(
                 f"/api/issues/{issue_id}",
                 params={
-                    "fields": "idReadable,summary,project(id),"
+                    "fields": "id,idReadable,summary,project(id,shortName),"
                     "customFields(name,value(name))",
                 },
             )
         except ValueError as e:
             return f"Could not read {issue_id}: {e}"
-        # Projects name their state field differently ("State" on dev boards,
-        # "Status" on e.g. HR) — command syntax needs the real field name.
-        state_field = "State"
-        for cf in before.get("customFields", []):
-            if cf.get("name") in ("State", "Status"):
-                state_field = cf["name"]
-                break
-        old_state = _get_custom_field(before, state_field) or _resolve_state(before)
+        project_short = (before.get("project") or {}).get("shortName") or project_from_issue_id(issue_id)
+        workflow = await describe_workflow(client, project_short) if project_short else None
+        state_field = workflow.status_field if workflow else "State"
+        if workflow is None or workflow.source == "fallback":
+            # Preserve the pre-config behavior for projects that expose a
+            # differently named field in the issue response.
+            for cf in before.get("customFields", []):
+                if cf.get("name") in ("State", "Status"):
+                    state_field = cf["name"]
+                    break
+        old_state = _get_custom_field(before, state_field) or _resolve_state(before, state_field)
         project_id = (before.get("project") or {}).get("id", "")
         # Internal ids ("87-61285", e.g. drafts) need {"id": ...};
         # readable ids ("PROJ-7") use {"idReadable": ...}.
         internal = issue_id.split("-", 1)[0].isdigit()
-        issue_ref = {"id": issue_id} if internal else {"idReadable": issue_id}
+        issue_ref = issue_ref_from_data(before, issue_id) if not internal else {"id": issue_id}
 
         applied: list[str] = []
         failed: list[str] = []
@@ -652,10 +671,10 @@ def register(mcp, resolver: InstanceResolver):
                 f"/api/issues/{issue_id}",
                 params={"fields": "customFields(name,value(name))"},
             )
-            new_state = _get_custom_field(after, state_field) or _resolve_state(after)
+            new_state = _get_custom_field(after, state_field) or _resolve_state(after, state_field)
         except ValueError:
             new_state = state_bare
-        parts.append(f"✅ **{issue_id}**: State {old_state} → {new_state}")
+        parts.append(f"✅ **{issue_id}**: {state_field} {old_state} → {new_state}")
         if applied:
             parts.append(f"**Fields set:** {'; '.join(applied)}")
         if failed:
@@ -681,21 +700,31 @@ def register(mcp, resolver: InstanceResolver):
         data = await client.get(
             f"/api/issues/{issue_id}",
             params={
-                "fields": "idReadable,summary,state(name),"
+                "fields": "id,idReadable,summary,state(name),"
+                "project(shortName),"
                 "customFields(name,value(name))",
             },
         )
         summary = data.get("summary", "")
-        old_state = _resolve_state(data)
+        project_short = (data.get("project") or {}).get("shortName") or project_from_issue_id(issue_id)
+        workflow = await describe_workflow(client, project_short) if project_short else None
+        status_field = workflow.status_field if workflow else "State"
+        old_state = _resolve_state(data, status_field)
 
         if permanent:
             await client.delete(f"/api/issues/{issue_id}")
             return f"Permanently deleted: **{issue_id}** — {summary}"
 
-        await client.execute_command(issue_id, "State Obsolete")
+        if workflow and workflow.value_names and "Obsolete".casefold() not in {v.casefold() for v in workflow.value_names}:
+            return (
+                f"Cannot soft-delete **{issue_id}**: workflow field **{status_field}** "
+                "has no `Obsolete` value. Use permanent deletion only when explicitly intended, "
+                "or transition to a configured terminal value."
+            )
+        await client.execute_command(issue_ref_from_data(data, issue_id), f"{status_field} Obsolete")
         return (
             f"Soft-deleted: **{issue_id}** — {summary}\n"
-            f"**State:** {old_state} → Obsolete"
+            f"**{status_field}:** {old_state} → Obsolete"
         )
 
     @mcp.tool()

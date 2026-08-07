@@ -207,4 +207,16 @@ class TestServerStartup:
         from yt_mcp.tools import _registered_tools
         bundle = build_server()
         assert bundle.oauth_provider is None
-        assert len(_registered_tools(bundle.mcp)) == 83
+        assert len(_registered_tools(bundle.mcp)) == 86
+
+    def test_build_server_configures_http_bind_settings(self, monkeypatch):
+        monkeypatch.setenv("YOUTRACK_URL", "https://test.youtrack.cloud")
+        monkeypatch.setenv("YOUTRACK_TOKEN", "perm:test")
+        monkeypatch.delenv("YOUTRACK_INSTANCES", raising=False)
+        monkeypatch.delenv("YOUTRACK_OAUTH_URL", raising=False)
+        from yt_mcp.server import build_server
+
+        bundle = build_server(host="127.0.0.1", port=9123)
+
+        assert bundle.mcp.settings.host == "127.0.0.1"
+        assert bundle.mcp.settings.port == 9123

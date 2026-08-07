@@ -1,6 +1,17 @@
 import re
 
+from yt_mcp.commands import issue_ref_from_data
 from yt_mcp.tools.issues import _CMD_FIELD_RE, _CMD_KEYWORDS
+
+
+class TestIssueCommandReference:
+    def test_keeps_internal_and_readable_ids(self):
+        assert issue_ref_from_data(
+            {"id": "0-123", "idReadable": "PROJ-7"}
+        ) == {"id": "0-123", "idReadable": "PROJ-7"}
+
+    def test_falls_back_to_readable_id(self):
+        assert issue_ref_from_data({}, "PROJ-7") == {"idReadable": "PROJ-7"}
 
 
 class TestCommandFieldRegex:

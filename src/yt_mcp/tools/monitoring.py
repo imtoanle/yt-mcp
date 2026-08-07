@@ -83,6 +83,9 @@ _RISK_WEIGHTS = {
     "forgotten": 1,
     "blocked": 1,
     "unassigned": 1,
+    # Missing estimates are a real health risk.  Keep this as the lowest
+    # weight, but do not let an unestimated project report a perfect score.
+    "unestimated": 1,
 }
 
 
@@ -1065,6 +1068,10 @@ def register(mcp, resolver: InstanceResolver):
         client = resolver.resolve(instance)
         patterns = compile_exclude_patterns(exclude_patterns) or _DEFAULT_EXCLUDE_PATTERNS
         since_ts = _parse_since(since)
+        # Issue payloads carry the project custom field. The shared accessor
+        # recognizes Stage/Status/State directly, avoiding a metadata round
+        # trip on every health read.
+        status_field = "State"
 
         # Fetch unresolved and recently resolved in parallel
         all_unresolved, all_resolved = await asyncio.gather(
@@ -1115,10 +1122,11 @@ def register(mcp, resolver: InstanceResolver):
             "ancient": [],
             "blocked": [],
             "unassigned": [],
+            "unestimated": [],
         }
 
         for issue in all_unresolved:
-            state = _resolve_state(issue).lower()
+            state = _resolve_state(issue, status_field).lower()
             state_counts[state] = state_counts.get(state, 0) + 1
 
             product = _get_custom_field(issue, "Product") or "No product"
@@ -1157,6 +1165,7 @@ def register(mcp, resolver: InstanceResolver):
                     break
             if not has_estimate:
                 unestimated += 1
+                risks["unestimated"].append(issue)
 
         health_score = _compute_health_score(len(all_unresolved), risks)
 
@@ -1228,7 +1237,7 @@ def register(mcp, resolver: InstanceResolver):
             for issue in recently_resolved:
                 issue_id = issue.get("idReadable", "?")
                 summary = issue.get("summary", "?")
-                state = _resolve_state(issue)
+                state = _resolve_state(issue, status_field)
                 assignee = _resolve_assignee(issue)
                 lines.append(f"- **{issue_id}** [{state}] {summary} → {assignee}")
         else:

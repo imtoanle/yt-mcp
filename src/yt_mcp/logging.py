@@ -65,7 +65,10 @@ class JSONFormatter(logging.Formatter):
             "msg": record.getMessage(),
             "instance": INSTANCE_ID,
         }
-        for key in ("tool", "project", "duration_ms", "error_type", "status"):
+        for key in (
+            "tool", "project", "duration_ms", "error_type", "status",
+            "response_status", "response_content_type", "response_body",
+        ):
             val = getattr(record, key, None)
             if val is not None:
                 entry[key] = val
